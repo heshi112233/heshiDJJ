@@ -24,8 +24,11 @@ app.get('/api/health', async (_req, res) => {
     ok: true,
     name: '鹤诗的短视频剪辑工作台引擎',
     ffmpegVersion: caps.ffmpegVersion,
+    gpuNames: caps.gpuNames,
+    primaryGpu: caps.primaryGpu,
     encoders: caps.encoders,
-    preferredEncoder: caps.encoders[0] || 'libx264',
+    preferredEncoder: caps.preferredEncoder,
+    encoderSummary: caps.encoderSummary,
     hasBuiltinDynamicBg: hasDynamicBg,
     builtinDynamicBgPath: DEFAULT_DYNAMIC_BG_PATH,
     agentBridge: {

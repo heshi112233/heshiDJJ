@@ -121,7 +121,7 @@ export function createFineCutRouter() {
       timeline = null,
       config = {},
       subtitles = [],
-      preferredEncoder = 'h264_nvenc',
+      preferredEncoder = 'auto',
     } = req.body || {};
 
     if (!filePath) {

@@ -203,7 +203,7 @@ export const AgentBridgeModal: React.FC<AgentBridgeModalProps> = ({
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-400 text-zinc-950 font-black">推荐</span>
                 </div>
                 <div className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                  由接管的 GPT / Claude / Antigravity 用自身云端大脑看片、审稿、策划分镜并生图，工作台零消耗 API Key，专注多轨时间轴与 RTX 渲染。
+                  由接管的 GPT / Claude / Antigravity 用自身云端大脑看片、审稿、策划分镜并生图，工作台零消耗 API Key，专注多轨时间轴与自适应硬件渲染。
                 </div>
               </button>
 

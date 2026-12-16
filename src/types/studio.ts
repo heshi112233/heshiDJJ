@@ -219,8 +219,11 @@ export interface AiSettings {
 export interface RuntimeHealth {
   ok: boolean;
   ffmpegVersion: string;
+  gpuNames?: string[];
+  primaryGpu?: string;
   encoders: string[];
   preferredEncoder: string;
+  encoderSummary?: string;
   hasBuiltinDynamicBg: boolean;
 }
 

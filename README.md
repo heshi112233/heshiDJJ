@@ -1,6 +1,6 @@
 # 鹤诗的短视频剪辑工作台 (V2.0)
 
-本地优先、零水印、支持 RTX 3060 NVENC 硬件加速、剪映式多轨时间轴、API 多模型分工编排与桌面 AI 统一接管的短视频粗剪 + AI 精剪全栈工作台。
+本地优先、零水印、自适应本机显卡与硬件加速（NVIDIA NVENC / AMD AMF / Intel QSV / Apple VideoToolbox / CPU libx264 自动匹配）、剪映式多轨时间轴、API 多模型分工编排与桌面 AI 统一接管的短视频粗剪 + AI 精剪全栈工作台。
 
 - **GitHub 仓库**：`https://github.com/heshi112233/heshiDJJ`
 - **GitHub Pages 在线工作台预览**：`https://heshi112233.github.io/heshiDJJ/`
@@ -27,5 +27,5 @@
    - 在预览舞台直接点击包装元素或 B-roll 画中画，拖拽改位置、拖角标改大小；
    - 不预设任何 IP 胶囊标文字，默认关闭，按需自主开启填写。
 5. **桌面 AI 统一接管（默认：桌面 AI 云端算力主导）**
-   - 接管后默认以桌面 AI（Antigravity / ChatGPT Desktop / Claude Desktop / Cursor / Codex）自身的云端算力为主导：先调用 `studio_prepare_cloud_context` 获取轻量 16kHz 音轨与关键帧截图，由桌面 AI 在云端完成审片、分镜与生图/找图，再调用 `studio_apply_cloud_plan`（支持 `localPath` / `imageUrl` / `imageBase64`）原子化同步到时间轴，零消耗工作台内部 API Key，最后由本地 RTX 3060 极速渲染出片；
+   - 接管后默认以桌面 AI（Antigravity / ChatGPT Desktop / Claude Desktop / Cursor / Codex）自身的云端算力为主导：先调用 `studio_prepare_cloud_context` 获取轻量 16kHz 音轨与关键帧截图，由桌面 AI 在云端完成审片、分镜与生图/找图，再调用 `studio_apply_cloud_plan`（支持 `localPath` / `imageUrl` / `imageBase64`）原子化同步到时间轴，零消耗工作台内部 API Key，最后由本地自动匹配最优显卡或 CPU 渲染出片；
    - 点击工作台右上角 **「复制接管口令」** 或 **「云端AI接管就绪」**，即可一键复制接管口令或 Stdio/HTTP MCP 配置（共开放 16 项统一剪辑动作）。

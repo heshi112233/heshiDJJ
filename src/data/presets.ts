@@ -242,7 +242,7 @@ export function createDefaultAiSettings(): AiSettings {
       apiKey: '',
       model: 'deepseek-chat',
     },
-    preferredEncoder: 'h264_nvenc',
+    preferredEncoder: 'auto',
   };
 }
 
@@ -356,7 +356,7 @@ export function buildStaticTakeoverPrompt(preset: 'all' | 'fine' | 'rough' = 'al
     '【任务指令：立即接管「鹤诗的短视频剪辑工作台」并统一操控剪辑】',
     '你现在拥有本机「鹤诗的短视频剪辑工作台」的直接控制权（需确保本机已双击 start-studio.bat 启动端口 3179）。',
     '## 核心算力分工：以你（桌面端 AI）的云端算力为主导！',
-    '- 思考、看片听片、审稿、分镜策划、B-roll 生图/找图由你的云端大模型亲自完成（零消耗工作台内部 API Key）；工作台只负责本地确定性执行与 RTX 3060 渲染。',
+    '- 思考、看片听片、审稿、分镜策划、B-roll 生图/找图由你的云端大模型亲自完成（零消耗工作台内部 API Key）；工作台只负责本地确定性执行与自适应硬件渲染。',
     '- 读取状态：`GET http://127.0.0.1:3179/api/agent/state`',
     '- 执行动作：`POST http://127.0.0.1:3179/api/agent/execute`（Body: `{"action":"<动作名>","args":{...},"caller":"<你的模型名>"}`）',
     '- HTTP MCP：`POST http://127.0.0.1:3179/mcp`',

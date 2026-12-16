@@ -82,7 +82,7 @@ export function createRoughCutRouter() {
       outputDir = '',
       denoiseStrength = 'medium',
       audioSmooth = true,
-      preferredEncoder = 'h264_nvenc',
+      preferredEncoder = 'auto',
       resolutionCap = 'original',
       batchSize = 2,
       overwrite = false,

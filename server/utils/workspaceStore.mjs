@@ -248,7 +248,7 @@ class WorkspaceStore {
       ? [
           '## 核心算力分工：以你（桌面端 AI）的云端算力为主导！',
           '- **思考、看片听片、审稿、分镜、生图/找图均由你的云端大模型亲自完成（零消耗工作台内部 API Key）**；',
-          '- **本地工作台仅作为确定性执行引擎与 RTX 3060 渲染器**：提供素材抽帧、音轨提取、多轨时间轴实时同步、ASS 字幕与 MP4 导出。',
+          '- **本地工作台仅作为确定性执行引擎与自适应渲染器**：提供素材抽帧、音轨提取、多轨时间轴实时同步、ASS 字幕与 MP4 导出（自动匹配当前主机 GPU/CPU 硬件加速）。',
           '- 标准接管流：`studio_get_state` → `studio_prepare_cloud_context`（拿轻量音轨 MP3 + 关键帧截图 + 静音气口）→ **你用自身云端多模态能力完成逐字稿/NG判定/分镜策划，并用你自己的云端生图或联网找图产出 B-roll** → `studio_apply_cloud_plan`（一次性落盘同步时间轴与画布，支持传入 `localPath` / `imageUrl` / `imageBase64`）→ `studio_export_rough` / `studio_export_fine`。',
         ]
       : [
@@ -298,7 +298,7 @@ class WorkspaceStore {
         '2. **由你的云端大脑亲自规划**：提炼 4~12 字顶部大标题、前 3s Hook、5~12 字语义断句逐字稿、1.3× 放大高亮词、推荐紧凑语速（如 `1.1`），并设计 2~5 处 B-roll 分镜。',
         '3. **由你的云端生图 / 联网找图能力产出高级感 B-roll 图片**（本地路径或 URL 或 Base64；如暂无法生图则传 `visualType: "info_card"` 由工作台生成高定暗金信息卡）。',
         '4. 一次调用 `studio_apply_cloud_plan` 将模式（`fine`）、画幅（如 `9:16`）、逐字稿、V1 变速切片、V2 B-roll（含入出点、画中画/全屏、画布坐标）、标题/Hook/关键词全部写入工作台实时预览。',
-        '5. 确认无误后调 `studio_export_fine` 调用本机 RTX 3060 渲染输出 `.mp4` 与 `.srt`，并汇报成片路径。',
+        '5. 确认无误后调 `studio_export_fine` 调用本机自适应硬件渲染输出 `.mp4` 与 `.srt`，并汇报成片路径。',
       ].join('\n');
     }
 

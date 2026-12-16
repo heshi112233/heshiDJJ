@@ -155,7 +155,7 @@ export function App() {
         if (h.preferredEncoder) {
           setAiSettings((prev) => ({
             ...prev,
-            preferredEncoder: prev.preferredEncoder || h.preferredEncoder,
+            preferredEncoder: prev.preferredEncoder || 'auto',
           }));
         }
         if (h.ok) {
@@ -563,7 +563,10 @@ export function App() {
       outputDir: roughConfig.outputDir,
       denoiseStrength: roughConfig.denoiseStrength,
       audioSmooth: roughConfig.audioSmooth,
-      preferredEncoder: aiSettings.preferredEncoder || health?.preferredEncoder || 'h264_nvenc',
+      preferredEncoder:
+        aiSettings.preferredEncoder && aiSettings.preferredEncoder !== 'auto'
+          ? aiSettings.preferredEncoder
+          : health?.preferredEncoder || 'auto',
       resolutionCap: roughConfig.resolutionCap,
       batchSize,
     });
@@ -944,7 +947,10 @@ export function App() {
       timeline: activeTimeline,
       config: fineConfig,
       subtitles: (activeMedia.transcript || []).filter((s) => !s.isNg),
-      preferredEncoder: aiSettings.preferredEncoder || health?.preferredEncoder || 'h264_nvenc',
+      preferredEncoder:
+        aiSettings.preferredEncoder && aiSettings.preferredEncoder !== 'auto'
+          ? aiSettings.preferredEncoder
+          : health?.preferredEncoder || 'auto',
     });
 
     subscribeJobEvents(jobId, (job) => {

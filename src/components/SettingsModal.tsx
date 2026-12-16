@@ -295,24 +295,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* 硬件渲染编码器 */}
           <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-950/60 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-zinc-200 font-semibold">
-              <Cpu className="w-4 h-4 text-amber-400" />
-              <span>视频硬件渲染引擎（FFmpeg {health?.ffmpegVersion || '检测中'}）</span>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 text-zinc-200 font-semibold">
+                <Cpu className="w-4 h-4 text-amber-400" />
+                <span>视频硬件渲染引擎（FFmpeg {health?.ffmpegVersion || '检测中'}）</span>
+              </div>
+              <div className="text-[11px] text-zinc-400 pl-6">
+                当前主机识别：{health?.encoderSummary || health?.primaryGpu || '待检测（默认按本机显卡/CPU 自动匹配）'}
+              </div>
             </div>
             <select
-              value={settings.preferredEncoder}
+              value={settings.preferredEncoder || 'auto'}
               onChange={(e) => onChange({ ...settings, preferredEncoder: e.target.value })}
               className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 text-zinc-100 focus:outline-none focus:border-amber-400"
             >
-              {(health?.encoders || ['h264_nvenc', 'libx264']).map((enc) => (
-                <option key={enc} value={enc}>
-                  {enc === 'h264_nvenc'
-                    ? 'h264_nvenc（NVIDIA RTX 3060 极速加速）'
-                    : enc === 'libx264'
-                      ? 'libx264（CPU 软编码高画质兜底）'
-                      : enc}
-                </option>
-              ))}
+              <option value="auto">
+                自动匹配当前主机硬件{health?.preferredEncoder ? `（推荐: ${health.preferredEncoder}）` : ''}
+              </option>
+              {(health?.encoders || ['h264_nvenc', 'h264_amf', 'h264_qsv', 'libx264']).map((enc) => {
+                const labelMap: Record<string, string> = {
+                  h264_nvenc: 'h264_nvenc（NVIDIA NVENC 硬件加速）',
+                  h264_videotoolbox: 'h264_videotoolbox（Apple VideoToolbox 硬件加速）',
+                  h264_amf: 'h264_amf（AMD AMF 硬件加速）',
+                  h264_qsv: 'h264_qsv（Intel QSV 硬件加速）',
+                  libx264: 'libx264（CPU 通用软编码兜底）',
+                };
+                return (
+                  <option key={enc} value={enc}>
+                    {labelMap[enc] || enc}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>

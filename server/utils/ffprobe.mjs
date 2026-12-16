@@ -143,10 +143,47 @@ export async function scanMediaPath(targetPath) {
   };
 }
 
-/** 探测 FFmpeg 版本与可用 H.264 编码器（支持 RTX 3060 NVENC） */
-export async function detectRuntimeCapabilities() {
+let cachedCapabilities = null;
+
+/** 跨平台探测当前主机真实显卡列表（内存缓存，避免重复拉起系统查询） */
+export async function detectGpuInfo() {
+  try {
+    if (process.platform === 'win32') {
+      const { stdout } = await execFileAsync(
+        'powershell',
+        ['-NoProfile', '-Command', '(Get-CimInstance Win32_VideoController).Name'],
+        { timeout: 3500 }
+      );
+      return stdout
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => s && !/microsoft basic|virtual|remote/i.test(s));
+    }
+    if (process.platform === 'darwin') {
+      const { stdout } = await execFileAsync('system_profiler', ['SPDisplaysDataType'], { timeout: 3500 });
+      const matches = Array.from(stdout.matchAll(/Chipset Model:\s*(.+)/g)).map((m) => m[1].trim());
+      return matches.filter(Boolean);
+    }
+    const { stdout } = await execFileAsync('sh', ['-c', 'lspci | grep -iE "vga|3d|display"'], { timeout: 3000 });
+    return stdout
+      .split(/\r?\n/)
+      .map((s) => s.replace(/^.*:\s*/, '').trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** 探测 FFmpeg 版本、本机显卡与自适应推荐编码器 */
+export async function detectRuntimeCapabilities(forceRefresh = false) {
+  if (cachedCapabilities && !forceRefresh) {
+    return cachedCapabilities;
+  }
+
   let ffmpegVersion = '未知';
   let encoders = ['libx264'];
+  const [gpuNames] = await Promise.all([detectGpuInfo()]);
+
   try {
     const { stdout: vOut } = await execFileAsync('ffmpeg', ['-version']);
     const firstLine = (vOut || '').split('\n')[0] || '';
@@ -159,15 +196,57 @@ export async function detectRuntimeCapabilities() {
     const { stdout: eOut } = await execFileAsync('ffmpeg', ['-hide_banner', '-encoders']);
     const found = [];
     if (/\bh264_nvenc\b/.test(eOut)) found.push('h264_nvenc');
-    if (/\bh264_qsv\b/.test(eOut)) found.push('h264_qsv');
+    if (/\bh264_videotoolbox\b/.test(eOut)) found.push('h264_videotoolbox');
     if (/\bh264_amf\b/.test(eOut)) found.push('h264_amf');
+    if (/\bh264_qsv\b/.test(eOut)) found.push('h264_qsv');
     if (/\blibx264\b/.test(eOut)) found.push('libx264');
     if (found.length > 0) encoders = found;
   } catch {
     // 保留默认回退
   }
 
-  return { ffmpegVersion, encoders };
+  const gpuJoined = gpuNames.join(' | ');
+  const hasNvidia = /nvidia|geforce|rtx|gtx|quadro|tesla/i.test(gpuJoined);
+  const hasAmd = /amd|radeon/i.test(gpuJoined);
+  const hasIntel = /intel|arc|uhd|iris/i.test(gpuJoined);
+
+  // 根据当前主机实际显卡配置智能选择最优编码器
+  let preferredEncoder = 'libx264';
+  if (hasNvidia && encoders.includes('h264_nvenc')) {
+    preferredEncoder = 'h264_nvenc';
+  } else if (process.platform === 'darwin' && encoders.includes('h264_videotoolbox')) {
+    preferredEncoder = 'h264_videotoolbox';
+  } else if (hasAmd && encoders.includes('h264_amf')) {
+    preferredEncoder = 'h264_amf';
+  } else if (hasIntel && encoders.includes('h264_qsv')) {
+    preferredEncoder = 'h264_qsv';
+  } else if (encoders.includes('h264_nvenc')) {
+    preferredEncoder = 'h264_nvenc';
+  } else if (encoders.includes('h264_amf')) {
+    preferredEncoder = 'h264_amf';
+  } else if (encoders.includes('h264_qsv')) {
+    preferredEncoder = 'h264_qsv';
+  }
+
+  const primaryGpu = gpuNames[0] || (process.platform === 'darwin' ? 'Apple Silicon / GPU' : '通用 CPU 渲染');
+  const encoderLabelMap = {
+    h264_nvenc: 'NVIDIA NVENC',
+    h264_videotoolbox: 'Apple VideoToolbox',
+    h264_amf: 'AMD AMF',
+    h264_qsv: 'Intel QSV',
+    libx264: 'CPU libx264',
+  };
+  const encoderSummary = `${encoderLabelMap[preferredEncoder] || preferredEncoder}${gpuNames[0] ? ` · ${gpuNames[0]}` : ''}`;
+
+  cachedCapabilities = {
+    ffmpegVersion,
+    gpuNames,
+    primaryGpu,
+    encoders,
+    preferredEncoder,
+    encoderSummary,
+  };
+  return cachedCapabilities;
 }
 
 export function isSupportedAssetExt(filename, kind = 'any') {

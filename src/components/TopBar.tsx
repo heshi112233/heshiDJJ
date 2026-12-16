@@ -49,7 +49,18 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAgentBridge,
   onOpenSettings,
 }) => {
-  const isNvenc = health?.preferredEncoder === 'h264_nvenc';
+  const isHwAccel = Boolean(health?.preferredEncoder && health.preferredEncoder !== 'libx264');
+  const hwBadgeLabel = !health
+    ? '静态预览模式'
+    : health.preferredEncoder === 'h264_nvenc'
+      ? 'NVENC 加速'
+      : health.preferredEncoder === 'h264_videotoolbox'
+        ? 'VideoToolbox'
+        : health.preferredEncoder === 'h264_amf'
+          ? 'AMF 加速'
+          : health.preferredEncoder === 'h264_qsv'
+            ? 'QSV 加速'
+            : 'CPU 渲染';
 
   return (
     <header className="h-14 shrink-0 border-b border-zinc-800 bg-zinc-900/95 backdrop-blur px-4 flex items-center justify-between gap-3">
@@ -138,19 +149,19 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div
           title={
             health
-              ? `FFmpeg ${health.ffmpegVersion} · 可用编码器: ${health.encoders.join(', ')}`
+              ? `FFmpeg ${health.ffmpegVersion} · ${health.encoderSummary || health.preferredEncoder} · 可用编码器: ${health.encoders.join(', ')}`
               : '未检测到本地 3179 视频引擎（若在 GitHub Pages 静态预览，双击本地 start-studio.bat 即可启用视频渲染）'
           }
           className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] border ${
             health?.ok
-              ? isNvenc
+              ? isHwAccel
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                 : 'bg-zinc-800/80 border-zinc-700 text-zinc-300'
               : 'bg-zinc-800/70 border-zinc-700 text-zinc-400'
           }`}
         >
           <Cpu className="w-3.5 h-3.5" />
-          <span>{!health ? '静态预览模式' : isNvenc ? 'RTX NVENC' : health.preferredEncoder}</span>
+          <span>{hwBadgeLabel}</span>
         </div>
 
         <div className="flex items-center rounded-lg overflow-hidden border border-emerald-500/40">

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateOverlayAss, generateSrtContent } from './assGenerator.mjs';
-import { probeMedia } from './ffprobe.mjs';
+import { detectRuntimeCapabilities, probeMedia } from './ffprobe.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
@@ -31,7 +31,7 @@ function parseTimeToSec(str) {
   return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
 
-function runFfmpeg(args, { cwd, totalDuration = 10, onProgress, encoderLabel = 'h264_nvenc' }) {
+function runFfmpeg(args, { cwd, totalDuration = 10, onProgress, encoderLabel = 'auto' }) {
   return new Promise((resolve, reject) => {
     const proc = spawn('ffmpeg', args, { cwd, windowsHide: true });
     let stderr = '';
@@ -58,9 +58,12 @@ function runFfmpeg(args, { cwd, totalDuration = 10, onProgress, encoderLabel = '
   });
 }
 
-function getEncoderArgs(encoder = 'h264_nvenc', crfOrCq = 20) {
+function getEncoderArgs(encoder = 'libx264', crfOrCq = 20) {
   if (encoder === 'h264_nvenc') {
     return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', String(crfOrCq), '-b:v', '0', '-pix_fmt', 'yuv420p'];
+  }
+  if (encoder === 'h264_videotoolbox') {
+    return ['-c:v', 'h264_videotoolbox', '-b:v', '8M', '-pix_fmt', 'yuv420p'];
   }
   if (encoder === 'h264_qsv') {
     return ['-c:v', 'h264_qsv', '-global_quality', String(crfOrCq), '-pix_fmt', 'yuv420p'];
@@ -69,6 +72,18 @@ function getEncoderArgs(encoder = 'h264_nvenc', crfOrCq = 20) {
     return ['-c:v', 'h264_amf', '-quality', 'quality', '-pix_fmt', 'yuv420p'];
   }
   return ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(crfOrCq), '-pix_fmt', 'yuv420p'];
+}
+
+/** 依据当前主机硬件与用户偏好，动态解析实际使用的 H.264 编码器 */
+async function resolveEncoder(preferredEncoder = 'auto') {
+  const caps = await detectRuntimeCapabilities();
+  if (!preferredEncoder || preferredEncoder === 'auto') {
+    return caps.preferredEncoder || 'libx264';
+  }
+  if (caps.encoders.includes(preferredEncoder)) {
+    return preferredEncoder;
+  }
+  return caps.preferredEncoder || 'libx264';
 }
 
 /** 构造安全的 FFmpeg atempo 滤镜链（支持 0.5 ~ 2.5 倍速） */
@@ -107,7 +122,7 @@ export async function runRoughCutPipeline({
   hasAudio = true,
   denoiseStrength = 'medium',
   audioSmooth = true,
-  preferredEncoder = 'h264_nvenc',
+  preferredEncoder = 'auto',
   resolutionCap = 'original',
   onProgress,
 }) {
@@ -115,6 +130,7 @@ export async function runRoughCutPipeline({
   const jobDir = path.join(TEMP_ROOT, jobId);
   await ensureDir(jobDir);
   await ensureDir(path.dirname(outputPath));
+  const actualEncoder = await resolveEncoder(preferredEncoder);
 
   try {
     const meta = await probeMedia(inputPath);
@@ -191,15 +207,15 @@ export async function runRoughCutPipeline({
     };
 
     try {
-      await runFfmpeg(buildArgs(preferredEncoder), {
+      await runFfmpeg(buildArgs(actualEncoder), {
         cwd: jobDir,
         totalDuration: expectedTotal,
-        encoderLabel: preferredEncoder,
+        encoderLabel: actualEncoder,
         onProgress,
       });
     } catch (err) {
-      if (preferredEncoder !== 'libx264') {
-        onProgress?.(10, `${preferredEncoder} 编码不可用，自动回退 libx264 渲染...`);
+      if (actualEncoder !== 'libx264') {
+        onProgress?.(10, `${actualEncoder} 编码不可用，自动回退 libx264 渲染...`);
         await runFfmpeg(buildArgs('libx264'), {
           cwd: jobDir,
           totalDuration: expectedTotal,
@@ -265,7 +281,7 @@ export async function runFineCutPipeline({
   progressStyle = 'minimal',
   chapterCount = 4,
   overlayLayout = {},
-  preferredEncoder = 'h264_nvenc',
+  preferredEncoder = 'auto',
   exportSrt = true,
   onProgress,
 }) {
@@ -273,6 +289,7 @@ export async function runFineCutPipeline({
   const jobDir = path.join(TEMP_ROOT, jobId);
   await ensureDir(jobDir);
   await ensureDir(path.dirname(outputPath));
+  const actualEncoder = await resolveEncoder(preferredEncoder);
 
   try {
     const meta = await probeMedia(inputPath);
@@ -601,17 +618,17 @@ export async function runFineCutPipeline({
       return args;
     };
 
-    onProgress?.(12, `正在调用 ${preferredEncoder} 进行多轨精剪合成...`);
+    onProgress?.(12, `正在调用 ${actualEncoder} 进行多轨精剪合成...`);
     try {
-      await runFfmpeg(buildArgs(preferredEncoder), {
+      await runFfmpeg(buildArgs(actualEncoder), {
         cwd: jobDir,
         totalDuration,
-        encoderLabel: preferredEncoder,
+        encoderLabel: actualEncoder,
         onProgress,
       });
     } catch (err) {
-      if (preferredEncoder !== 'libx264') {
-        onProgress?.(14, `${preferredEncoder} 不可用，切换 libx264 渲染...`);
+      if (actualEncoder !== 'libx264') {
+        onProgress?.(14, `${actualEncoder} 不可用，切换 libx264 渲染...`);
         await runFfmpeg(buildArgs('libx264'), {
           cwd: jobDir,
           totalDuration,

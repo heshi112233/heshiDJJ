@@ -1150,7 +1150,8 @@ export async function executeAgentAction(actionName, args = {}, caller = 'extern
 
       const rc = workspaceStore.state.roughConfig;
       const caps = await detectRuntimeCapabilities();
-      const encoder = workspaceStore.state.aiSettings?.preferredEncoder || caps.encoders[0] || 'libx264';
+      const cfgEnc = workspaceStore.state.aiSettings?.preferredEncoder;
+      const encoder = cfgEnc && cfgEnc !== 'auto' ? cfgEnc : caps.preferredEncoder || 'libx264';
       const outDir = (args.outputDir || rc.outputDir || '').trim() || path.join(path.dirname(target.path), 'AI 粗剪');
       const baseNoExt = path.basename(target.name, path.extname(target.name));
       const outFile = await resolveOutputFilePath(outDir, baseNoExt, '.mp4', false);
@@ -1201,7 +1202,8 @@ export async function executeAgentAction(actionName, args = {}, caller = 'extern
       const fc = workspaceStore.state.fineConfig;
       const tl = getOrInitTimeline(active);
       const caps = await detectRuntimeCapabilities();
-      const encoder = workspaceStore.state.aiSettings?.preferredEncoder || caps.encoders[0] || 'libx264';
+      const cfgEnc = workspaceStore.state.aiSettings?.preferredEncoder;
+      const encoder = cfgEnc && cfgEnc !== 'auto' ? cfgEnc : caps.preferredEncoder || 'libx264';
       const outDir = (args.outputDir || fc.outputDir || '').trim() || path.join(path.dirname(active.path), 'AI 精剪');
       const baseNoExt = args.fileNamePrefix || `${path.basename(active.name, path.extname(active.name))}_精剪`;
       const outFile = await resolveOutputFilePath(outDir, baseNoExt, '.mp4', false);
