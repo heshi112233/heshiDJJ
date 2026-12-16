@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.heshi-temp/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.env
+.env.local
