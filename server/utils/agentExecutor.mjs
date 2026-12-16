@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   detectNgSegments,
@@ -7,7 +10,7 @@ import {
 } from './aiClient.mjs';
 import { parseSrtContent } from './assGenerator.mjs';
 import { generateBrollAsset } from './brollGenerator.mjs';
-import { resolveOutputFilePath, runFineCutPipeline, runRoughCutPipeline } from './ffmpegPipeline.mjs';
+import { TEMP_ROOT, resolveOutputFilePath, runFineCutPipeline, runRoughCutPipeline } from './ffmpegPipeline.mjs';
 import { detectRuntimeCapabilities, scanMediaPath } from './ffprobe.mjs';
 import { buildKeepSegments, detectSilenceIntervals } from './silence.mjs';
 import { extractTimelineAssets } from './timelineThumbnails.mjs';
@@ -19,11 +22,69 @@ import { defaultOverlayLayout, workspaceStore } from './workspaceStore.mjs';
 export const AGENT_TOOL_DEFINITIONS = [
   {
     name: 'studio_get_state',
-    description: '获取鹤诗短视频剪辑工作台当前的完整状态快照，包括已导入素材列表、当前选中视频、逐字稿、V1/V2/T1/A1 多轨时间轴、画布排版坐标及精剪包装参数。',
+    description: '获取鹤诗短视频剪辑工作台当前的完整状态快照，包括算力主导模式、已导入素材列表、当前选中视频、逐字稿、V1/V2/T1/A1 多轨时间轴、画布排版坐标及精剪包装参数。',
     inputSchema: {
       type: 'object',
       properties: {},
       additionalProperties: false,
+    },
+  },
+  {
+    name: 'studio_prepare_cloud_context',
+    description: '【桌面 AI 云端算力主导核心工具】为当前视频提取轻量化 16kHz 音轨 MP3、均匀关键帧截图（含精确秒数）以及波形静音气口区间，供桌面 AI 用自身云端大脑听片看片、写逐字稿、审 NG 与策划分镜，零消耗工作台 API。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        frameCount: { type: 'number', description: '抽取的关键帧数量（默认 6，范围 3~12）' },
+        extractAudio: { type: 'boolean', description: '是否抽取轻量化 16kHz MP3 音轨（默认 true）' },
+        noiseDb: { type: 'number', description: '静音气口阈值（dB），默认 -32' },
+        minSilenceSec: { type: 'number', description: '最短静音秒数，默认 0.35' },
+      },
+    },
+  },
+  {
+    name: 'studio_apply_cloud_plan',
+    description: '【桌面 AI 云端算力主导核心工具】原子化一次性落盘桌面 AI 云端产出的完整剪辑与包装方案：模式/画幅、逐字稿与 NG 标记、V1 切分与倍速、多条云端 B-roll（支持 localPath / imageUrl / imageBase64）、标题/Hook/高亮词与画布排版，实时同步刷新界面。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['rough', 'fine'] },
+        targetAspect: { type: 'string', enum: ['9:16', '3:4', '16:9', 'original'] },
+        visualStyle: { type: 'string', enum: ['black-gold', 'cyber-hud', 'editorial-minimal', 'documentary-film'] },
+        transcript: {
+          type: 'array',
+          description: '云端识别/审修后的逐字稿 [{id,start,end,text,isNg,ngReason}]',
+          items: { type: 'object' },
+        },
+        videoClips: {
+          type: 'array',
+          description: '可选：覆盖 V1 主视频轨切分与变速列表 [{id,label,sourceStart,sourceEnd,speed,muted,deleted}]',
+          items: { type: 'object' },
+        },
+        speedAll: { type: 'number', description: '可选：直接为 V1 所有保留片段统一设置紧凑倍速（如 1.1）' },
+        brollItems: {
+          type: 'array',
+          description: '云端策划并生成/检索的 B-roll 列表',
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string' },
+              caption: { type: 'string' },
+              start: { type: 'number' },
+              end: { type: 'number' },
+              displayMode: { type: 'string', enum: ['pip', 'fullscreen'] },
+              kenBurns: { type: 'boolean' },
+              localPath: { type: 'string' },
+              imageUrl: { type: 'string' },
+              imageBase64: { type: 'string' },
+              visualType: { type: 'string', enum: ['ai_image', 'info_card'] },
+              layout: { type: 'object' },
+            },
+          },
+        },
+        fineConfig: { type: 'object', description: '标题、Hook、字幕预设、关键词、进度条等包装参数（不预设 IP 胶囊标）' },
+        overlayLayout: { type: 'object', description: '画布各元素百分比坐标与缩放 {title,hook,subtitle,progressBar,brollPip}' },
+      },
     },
   },
   {
@@ -142,7 +203,9 @@ export const AGENT_TOOL_DEFINITIONS = [
         caption: { type: 'string', description: '分镜描述或卡片副标题' },
         prompt: { type: 'string', description: 'AI 生图英文 Prompt' },
         localPath: { type: 'string', description: '若直接使用本地已有图片或视频，传入绝对路径' },
-        visualType: { type: 'string', enum: ['ai_image', 'info_card'], description: '无 localPath 时的生成类型' },
+        imageUrl: { type: 'string', description: '若由桌面 AI 云端检索或生成的图片 URL，自动下载落盘' },
+        imageBase64: { type: 'string', description: '若由桌面 AI 云端生图产出的 Base64 PNG/JPG，自动解码落盘' },
+        visualType: { type: 'string', enum: ['ai_image', 'info_card'], description: '无图片直传时的兜底生成类型' },
         start: { type: 'number', description: '在时间轴上的入点秒数' },
         end: { type: 'number', description: '在时间轴上的出点秒数' },
         displayMode: { type: 'string', enum: ['pip', 'fullscreen'], description: '画中画或全屏覆盖' },
@@ -163,7 +226,7 @@ export const AGENT_TOOL_DEFINITIONS = [
   },
   {
     name: 'studio_ai_director_broll',
-    description: '调用工作台「剪辑总导演 + 生图模型」结合当前逐字稿自动策划分镜表，批量生成高级感 B-roll 并铺入 V2 时间轴，同时设置标题、Hook 与高亮关键词。',
+    description: '结合当前逐字稿将导演方案与 B-roll 铺入 V2 轨：支持传入桌面 AI 云端直接策划的 cloudPlan（推荐，零消耗工作台 Key），也支持调用工作台目录配置模型。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -173,6 +236,10 @@ export const AGENT_TOOL_DEFINITIONS = [
           description: '高级感视觉风格',
         },
         applyRecommendedSpeed: { type: 'boolean', description: '是否把导演推荐的紧凑口播倍速应用到 V1 轨' },
+        cloudPlan: {
+          type: 'object',
+          description: '可选：由桌面 AI 云端大脑直接传入 {titleText, hookText, recommendedSpeed, highlightWords, brollItems}',
+        },
       },
     },
   },
@@ -308,6 +375,51 @@ function mutateActiveMedia(updater) {
   return updated;
 }
 
+function runFfmpegSimple(args) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', args, { windowsHide: true });
+    let err = '';
+    proc.stderr.on('data', (d) => { err += d.toString(); });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(err.slice(-300) || `ffmpeg exit ${code}`));
+    });
+  });
+}
+
+/**
+ * 持久化桌面 AI 云端算力传入的 B-roll 图片（支持 localPath / imageBase64 / imageUrl）
+ */
+async function persistCloudImageInput({ localPath, imageBase64, imageUrl }) {
+  const brollDir = path.join(TEMP_ROOT, 'broll');
+  await fs.mkdir(brollDir, { recursive: true });
+
+  if (localPath && String(localPath).trim()) {
+    const abs = path.resolve(String(localPath).trim());
+    await fs.access(abs);
+    return { path: abs, fileName: path.basename(abs), source: 'cloud_local' };
+  }
+
+  if (imageBase64 && String(imageBase64).trim()) {
+    const cleanB64 = String(imageBase64).trim().replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    const outPng = path.join(brollDir, `cloud_b64_${Date.now()}_${crypto.randomBytes(2).toString('hex')}.png`);
+    await fs.writeFile(outPng, Buffer.from(cleanB64, 'base64'));
+    return { path: outPng, fileName: path.basename(outPng), source: 'cloud_ai_image' };
+  }
+
+  if (imageUrl && String(imageUrl).trim()) {
+    const res = await fetch(String(imageUrl).trim());
+    if (!res.ok) throw new Error(`下载云端 B-roll 图片失败 (${res.status})`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const outPng = path.join(brollDir, `cloud_url_${Date.now()}_${crypto.randomBytes(2).toString('hex')}.png`);
+    await fs.writeFile(outPng, buf);
+    return { path: outPng, fileName: path.basename(outPng), source: 'cloud_ai_image' };
+  }
+
+  return null;
+}
+
 /**
  * 统一执行任意接管指令，并自动通过 SSE 同步到在线工作台界面
  */
@@ -323,6 +435,217 @@ export async function executeAgentAction(actionName, args = {}, caller = 'extern
   const logMeta = { caller, action: actionName };
 
   switch (actionName) {
+    case 'studio_prepare_cloud_context': {
+      const active = workspaceStore.getActiveMedia();
+      if (!active) throw new Error('当前工作台没有已导入的视频素材，请先调用 studio_import_media 导入视频。');
+
+      const frameCount = Math.max(3, Math.min(12, Math.round(Number(args.frameCount) || 6)));
+      const extractAudio = args.extractAudio !== false;
+      const ctxDir = path.join(TEMP_ROOT, 'cloud_ctx', active.id);
+      await fs.mkdir(ctxDir, { recursive: true });
+
+      const dur = Math.max(0.5, Number(active.duration) || 10);
+      const fpsVal = (frameCount / dur).toFixed(4);
+      const framePattern = path.join(ctxDir, 'frame_%02d.jpg');
+
+      await runFfmpegSimple([
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-i', active.path,
+        '-vf', `fps=${fpsVal},scale=640:-2`,
+        '-q:v', '4',
+        '-frames:v', String(frameCount),
+        framePattern,
+      ]);
+
+      const frameFiles = (await fs.readdir(ctxDir))
+        .filter((f) => /^frame_\d+\.jpg$/i.test(f))
+        .sort();
+
+      const frames = frameFiles.map((f, idx) => {
+        const abs = path.join(ctxDir, f);
+        const timeSec = Number((((idx + 0.5) / Math.max(1, frameFiles.length)) * dur).toFixed(2));
+        return {
+          index: idx + 1,
+          timeSec,
+          localPath: abs,
+          streamUrl: `http://127.0.0.1:3179/api/media/stream?path=${encodeURIComponent(abs)}`,
+        };
+      });
+
+      let audioPath = null;
+      if (extractAudio && active.hasAudio) {
+        audioPath = path.join(ctxDir, 'audio_16k.mp3');
+        await runFfmpegSimple([
+          '-y', '-hide_banner', '-loglevel', 'error',
+          '-i', active.path,
+          '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k',
+          audioPath,
+        ]);
+      }
+
+      const silences = active.hasAudio
+        ? await detectSilenceIntervals(active.path, {
+            noiseDb: Number.isFinite(args.noiseDb) ? args.noiseDb : -32,
+            minSilenceSec: Number.isFinite(args.minSilenceSec) ? args.minSilenceSec : 0.35,
+            duration: dur,
+          })
+        : [];
+
+      workspaceStore.applyAgentMutation(
+        {},
+        { ...logMeta, summary: `提取云端上下文：${frames.length} 帧关键画面 + ${silences.length} 处静音气口` }
+      );
+
+      return {
+        computeMode: workspaceStore.computeMode,
+        media: {
+          id: active.id,
+          name: active.displayName || active.name,
+          path: active.path,
+          duration: dur,
+          width: active.width,
+          height: active.height,
+          fps: active.fps,
+          hasAudio: active.hasAudio,
+        },
+        audioPath,
+        frames,
+        silences,
+        existingTranscript: active.transcript || [],
+      };
+    }
+
+    case 'studio_apply_cloud_plan': {
+      const active = workspaceStore.getActiveMedia();
+      if (!active) throw new Error('当前工作台没有已导入的视频素材');
+      const tl = getOrInitTimeline(active);
+
+      const nextFine = { ...workspaceStore.state.fineConfig };
+      if (args.targetAspect && args.targetAspect !== nextFine.targetAspect) {
+        nextFine.targetAspect = args.targetAspect;
+        nextFine.overlayLayout = defaultOverlayLayout(args.targetAspect);
+      }
+      if (args.visualStyle) nextFine.visualStyle = args.visualStyle;
+      if (args.fineConfig && typeof args.fineConfig === 'object') {
+        Object.assign(nextFine, args.fineConfig);
+        // 严格遵守：若未明确要求开启 IP 胶囊标且未填文本，保持不预设 IP
+        if (args.fineConfig.showIpBadge !== true && !nextFine.showIpBadge) {
+          nextFine.showIpBadge = false;
+          nextFine.ipBadgeText = nextFine.ipBadgeText || '';
+        }
+      }
+      if (args.overlayLayout && typeof args.overlayLayout === 'object') {
+        nextFine.overlayLayout = {
+          ...nextFine.overlayLayout,
+          ...args.overlayLayout,
+        };
+      }
+
+      let nextV1 = tl.videoClips;
+      if (Array.isArray(args.videoClips) && args.videoClips.length > 0) {
+        nextV1 = args.videoClips.map((c, idx) => ({
+          id: c.id || `vclip_cloud_${idx + 1}`,
+          label: c.label || `片段 ${idx + 1}`,
+          sourceStart: Math.max(0, Number(c.sourceStart) || 0),
+          sourceEnd: Math.max(0.1, Number(c.sourceEnd) || active.duration),
+          speed: Math.max(0.5, Math.min(2.5, Number(c.speed) || 1)),
+          muted: Boolean(c.muted),
+          deleted: Boolean(c.deleted),
+        }));
+      } else if (typeof args.speedAll === 'number') {
+        const sp = Math.max(0.5, Math.min(2.5, args.speedAll));
+        nextV1 = tl.videoClips.map((c) => ({ ...c, speed: sp }));
+      }
+
+      let nextBrolls = tl.brollClips;
+      if (Array.isArray(args.brollItems)) {
+        nextBrolls = await Promise.all(
+          args.brollItems.map(async (item, idx) => {
+            const displayMode = item.displayMode === 'fullscreen' ? 'fullscreen' : 'pip';
+            const persisted = await persistCloudImageInput({
+              localPath: item.localPath,
+              imageBase64: item.imageBase64,
+              imageUrl: item.imageUrl,
+            });
+            let asset = persisted;
+            if (!asset) {
+              const imageCfg = resolveRoleConfig(workspaceStore.state.aiSettings, 'imageGen');
+              asset = await generateBrollAsset({
+                plan: {
+                  label: item.label || `核心视效 ${idx + 1}`,
+                  caption: item.caption || '',
+                  prompt: item.prompt || '',
+                  visualType: item.visualType || 'info_card',
+                  displayMode,
+                },
+                visualStyle: nextFine.visualStyle,
+                targetAspect: nextFine.targetAspect,
+                imageConfig: imageCfg,
+              });
+            }
+            return {
+              id: item.id || `broll_cloud_${Date.now().toString(36)}_${idx}`,
+              label: item.label || `B-roll ${idx + 1}`,
+              caption: item.caption || '',
+              prompt: item.prompt || '',
+              path: asset.path,
+              fileName: asset.fileName,
+              start: Number(item.start ?? idx * 3 + 1),
+              end: Number(item.end ?? idx * 3 + 3.5),
+              displayMode,
+              visualType: item.visualType || 'ai_image',
+              source: asset.source,
+              kenBurns: item.kenBurns !== false,
+              layout: {
+                ...nextFine.overlayLayout.brollPip,
+                ...(item.layout || {}),
+              },
+              status: 'ready',
+            };
+          })
+        );
+      }
+
+      let nextTranscript = active.transcript || [];
+      if (Array.isArray(args.transcript)) {
+        nextTranscript = args.transcript.map((s, idx) => ({
+          id: s.id || `seg_cloud_${idx + 1}`,
+          start: Number(s.start) || 0,
+          end: Number(s.end) || 2,
+          text: String(s.text || ''),
+          isNg: Boolean(s.isNg),
+          ngReason: s.ngReason,
+          keywords: s.keywords || [],
+        }));
+      }
+
+      mutateActiveMedia((m) => ({
+        ...m,
+        transcript: nextTranscript,
+        timeline: {
+          ...tl,
+          videoClips: nextV1,
+          brollClips: nextBrolls,
+        },
+      }));
+
+      const nextMode = args.mode || workspaceStore.state.mode;
+      workspaceStore.applyAgentMutation(
+        { mode: nextMode, fineConfig: nextFine },
+        {
+          ...logMeta,
+          summary: `云端 AI 一键落盘：${nextV1.filter((x) => !x.deleted).length} 段主轨 · ${nextBrolls.length} 组 B-roll · ${nextTranscript.length} 条字幕`,
+        }
+      );
+
+      return {
+        mode: nextMode,
+        targetAspect: nextFine.targetAspect,
+        v1ClipCount: nextV1.filter((x) => !x.deleted).length,
+        brollCount: nextBrolls.length,
+        transcriptCount: nextTranscript.length,
+      };
+    }
     case 'studio_import_media': {
       if (args.targetPath) {
         const res = await scanMediaPath(args.targetPath);
@@ -634,13 +957,16 @@ export async function executeAgentAction(actionName, args = {}, caller = 'extern
         const e = Number(args.end ?? s + 2.8);
         const displayMode = args.displayMode === 'fullscreen' ? 'fullscreen' : 'pip';
         const defaultLayout = { ...workspaceStore.state.fineConfig.overlayLayout.brollPip, ...(args.layout || {}) };
-        let assetPath = args.localPath || '';
-        let fileName = assetPath ? path.basename(assetPath) : '';
-        let source = 'uploaded';
 
-        if (!assetPath) {
+        let asset = await persistCloudImageInput({
+          localPath: args.localPath,
+          imageBase64: args.imageBase64,
+          imageUrl: args.imageUrl,
+        });
+
+        if (!asset) {
           const imageCfg = resolveRoleConfig(workspaceStore.state.aiSettings, 'imageGen');
-          const gen = await generateBrollAsset({
+          asset = await generateBrollAsset({
             plan: {
               label: args.label || '核心洞察',
               caption: args.caption || '',
@@ -652,9 +978,6 @@ export async function executeAgentAction(actionName, args = {}, caller = 'extern
             targetAspect: workspaceStore.state.fineConfig.targetAspect,
             imageConfig: imageCfg,
           });
-          assetPath = gen.path;
-          fileName = gen.fileName;
-          source = gen.source;
         }
 
         const newClip = {
@@ -662,13 +985,13 @@ export async function executeAgentAction(actionName, args = {}, caller = 'extern
           label: args.label || 'AI B-roll',
           caption: args.caption || '',
           prompt: args.prompt || '',
-          path: assetPath,
-          fileName,
+          path: asset.path,
+          fileName: asset.fileName,
           start: s,
           end: e,
           displayMode,
           visualType: args.localPath ? 'uploaded' : args.visualType || 'ai_image',
-          source,
+          source: asset.source,
           kenBurns: args.kenBurns !== false,
           layout: defaultLayout,
           status: 'ready',
@@ -686,6 +1009,26 @@ export async function executeAgentAction(actionName, args = {}, caller = 'extern
     }
 
     case 'studio_ai_director_broll': {
+      // 若桌面 AI 云端大脑直接传入了 cloudPlan，则优先走云端主导落盘，零消耗本地 API
+      if (args.cloudPlan && typeof args.cloudPlan === 'object') {
+        const cp = args.cloudPlan;
+        return executeAgentAction(
+          'studio_apply_cloud_plan',
+          {
+            mode: 'fine',
+            visualStyle: args.visualStyle,
+            speedAll: args.applyRecommendedSpeed ? cp.recommendedSpeed || 1.08 : undefined,
+            brollItems: cp.brollItems || cp.brollPlans || [],
+            fineConfig: {
+              ...(cp.titleText ? { showTitle: true, titleText: cp.titleText } : {}),
+              ...(cp.hookText ? { showHook: true, hookText: cp.hookText } : {}),
+              ...(Array.isArray(cp.highlightWords) ? { highlightWords: cp.highlightWords } : {}),
+            },
+          },
+          caller
+        );
+      }
+
       const active = workspaceStore.getActiveMedia();
       if (!active) throw new Error('请先导入视频素材');
       const tl = getOrInitTimeline(active);

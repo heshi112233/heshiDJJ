@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   Bot,
   Check,
+  Cloud,
   Copy,
+  Cpu,
   KeyRound,
   Lock,
   Radio,
@@ -10,7 +12,12 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import { AgentControlStatus, TakeoverPreset, fetchTakeoverPrompt } from '../services/api';
+import {
+  AgentControlStatus,
+  ComputeLeadMode,
+  TakeoverPreset,
+  fetchTakeoverPrompt,
+} from '../services/api';
 import { buildStaticTakeoverPrompt } from '../data/presets';
 
 interface AgentBridgeModalProps {
@@ -18,6 +25,7 @@ interface AgentBridgeModalProps {
   onClose: () => void;
   controlStatus: AgentControlStatus | null;
   onToggleControl: (enabled: boolean) => void;
+  onChangeComputeMode: (mode: ComputeLeadMode) => void;
   onSaveToken: (token: string) => void;
 }
 
@@ -50,6 +58,7 @@ export const AgentBridgeModal: React.FC<AgentBridgeModalProps> = ({
   onClose,
   controlStatus,
   onToggleControl,
+  onChangeComputeMode,
   onSaveToken,
 }) => {
   const [tokenInput, setTokenInput] = useState('');
@@ -64,7 +73,7 @@ export const AgentBridgeModal: React.FC<AgentBridgeModalProps> = ({
     fetchTakeoverPrompt(preset)
       .then((res) => setPromptText(res.prompt || buildStaticTakeoverPrompt(preset)))
       .catch(() => setPromptText(buildStaticTakeoverPrompt(preset)));
-  }, [open, preset, controlStatus?.hasToken]);
+  }, [open, preset, controlStatus?.hasToken, controlStatus?.computeMode]);
 
   if (!open) return null;
 
@@ -84,6 +93,7 @@ export const AgentBridgeModal: React.FC<AgentBridgeModalProps> = ({
   };
 
   const enabled = controlStatus?.controlEnabled !== false;
+  const computeMode = controlStatus?.computeMode || 'desktop_cloud';
   const logs = controlStatus?.recentLogs || [];
 
   return (
@@ -171,6 +181,48 @@ export const AgentBridgeModal: React.FC<AgentBridgeModalProps> = ({
               rows={8}
               className="w-full bg-zinc-950/90 border border-zinc-800 focus:border-amber-400 rounded-xl p-3 text-[11px] text-zinc-200 font-mono leading-relaxed focus:outline-none resize-y"
             />
+          </div>
+
+          {/* 算力主导模式选择：默认桌面 AI 云端算力主导 */}
+          <div className="p-3.5 rounded-xl border border-sky-500/35 bg-sky-500/5 space-y-2">
+            <div className="font-bold text-zinc-100 flex items-center gap-1.5">
+              <Cloud className="w-4 h-4 text-sky-400" />
+              <span>接管算力主导模式（默认：桌面 AI 云端算力为主）</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <button
+                onClick={() => onChangeComputeMode('desktop_cloud')}
+                className={`p-2.5 rounded-xl border text-left transition ${
+                  computeMode === 'desktop_cloud'
+                    ? 'bg-sky-500/15 border-sky-400 text-zinc-100'
+                    : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:border-zinc-700'
+                }`}
+              >
+                <div className="font-bold flex items-center justify-between">
+                  <span className="flex items-center gap-1"><Cloud className="w-3.5 h-3.5 text-sky-400" /> 桌面 AI 云端算力主导</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-400 text-zinc-950 font-black">推荐</span>
+                </div>
+                <div className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                  由接管的 GPT / Claude / Antigravity 用自身云端大脑看片、审稿、策划分镜并生图，工作台零消耗 API Key，专注多轨时间轴与 RTX 渲染。
+                </div>
+              </button>
+
+              <button
+                onClick={() => onChangeComputeMode('studio_api')}
+                className={`p-2.5 rounded-xl border text-left transition ${
+                  computeMode === 'studio_api'
+                    ? 'bg-amber-500/15 border-amber-400 text-zinc-100'
+                    : 'bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:border-zinc-700'
+                }`}
+              >
+                <div className="font-bold flex items-center gap-1">
+                  <Cpu className="w-3.5 h-3.5 text-amber-400" /> 工作台内置 API 协同
+                </div>
+                <div className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                  允许桌面 AI 直接调度工作台「多模型编排」里填写的本地 API Key 来跑转写与生图。
+                </div>
+              </button>
+            </div>
           </div>
 
           {/* 接管总开关与实时状态 */}

@@ -966,6 +966,7 @@ export function App() {
         health={health}
         configuredModelCount={configuredModelCount}
         agentControlEnabled={agentControlStatus?.controlEnabled !== false}
+        agentComputeMode={agentControlStatus?.computeMode || 'desktop_cloud'}
         onCopyTakeoverPrompt={() => {
           const copyPromise = health?.ok
             ? fetchTakeoverPrompt('all')
@@ -1194,6 +1195,18 @@ export function App() {
         onToggleControl={(enabled) => {
           updateAgentControlSettings({ controlEnabled: enabled })
             .then(setAgentControlStatus)
+            .catch(() => {});
+        }}
+        onChangeComputeMode={(computeMode) => {
+          updateAgentControlSettings({ computeMode })
+            .then((st) => {
+              setAgentControlStatus(st);
+              showToast(
+                computeMode === 'desktop_cloud'
+                  ? '已切换为「桌面 AI 云端算力主导」模式'
+                  : '已切换为「工作台自带 API 协同」模式'
+              );
+            })
             .catch(() => {});
         }}
         onSaveToken={(token) => {

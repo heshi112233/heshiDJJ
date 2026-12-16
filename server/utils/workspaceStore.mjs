@@ -28,6 +28,7 @@ class WorkspaceStore {
   constructor() {
     this.version = 1;
     this.controlEnabled = true;
+    this.computeMode = 'desktop_cloud'; // desktop_cloud（默认：桌面AI云端算力主导）| studio_api
     this.authToken = '';
     this.recentLogs = [];
     this.sseClients = new Set();
@@ -90,6 +91,7 @@ class WorkspaceStore {
   getControlStatus() {
     return {
       controlEnabled: this.controlEnabled,
+      computeMode: this.computeMode,
       hasToken: Boolean(this.authToken),
       version: this.version,
       onlineUiClients: this.sseClients.size,
@@ -97,12 +99,15 @@ class WorkspaceStore {
     };
   }
 
-  setControlSettings({ controlEnabled, authToken }) {
+  setControlSettings({ controlEnabled, authToken, computeMode }) {
     if (typeof controlEnabled === 'boolean') {
       this.controlEnabled = controlEnabled;
     }
     if (typeof authToken === 'string') {
       this.authToken = authToken.trim();
+    }
+    if (computeMode === 'desktop_cloud' || computeMode === 'studio_api') {
+      this.computeMode = computeMode;
     }
     this.broadcast('control_status', this.getControlStatus());
     return this.getControlStatus();
@@ -238,11 +243,26 @@ class WorkspaceStore {
       ? '- 本工作台已开启密钥校验，请求 Header 需附带：`Authorization: Bearer <你的接管密钥>`（或 `x-agent-token`）。'
       : '- 当前为本机免密直连模式，无需额外密钥。';
 
+    const isCloudLead = this.computeMode !== 'studio_api';
+    const computeRule = isCloudLead
+      ? [
+          '## 核心算力分工：以你（桌面端 AI）的云端算力为主导！',
+          '- **思考、看片听片、审稿、分镜、生图/找图均由你的云端大模型亲自完成（零消耗工作台内部 API Key）**；',
+          '- **本地工作台仅作为确定性执行引擎与 RTX 3060 渲染器**：提供素材抽帧、音轨提取、多轨时间轴实时同步、ASS 字幕与 MP4 导出。',
+          '- 标准接管流：`studio_get_state` → `studio_prepare_cloud_context`（拿轻量音轨 MP3 + 关键帧截图 + 静音气口）→ **你用自身云端多模态能力完成逐字稿/NG判定/分镜策划，并用你自己的云端生图或联网找图产出 B-roll** → `studio_apply_cloud_plan`（一次性落盘同步时间轴与画布，支持传入 `localPath` / `imageUrl` / `imageBase64`）→ `studio_export_rough` / `studio_export_fine`。',
+        ]
+      : [
+          '## 算力模式：协同工作台内部配置的多模型 API',
+          '- 你可直接调度工作台内部已配置的 ASR/导演/生图接口，或叠加你自己的云端推理与生图结果一同推送给时间轴。',
+        ];
+
     const commonHeader = [
       '【任务指令：立即接管「鹤诗的短视频剪辑工作台」并统一操控剪辑】',
       '你现在拥有本机「鹤诗的短视频剪辑工作台」的直接控制权。你的每一步操作都会实时同步刷新到工作台浏览器界面与剪映式多轨时间轴（http://127.0.0.1:5179）。',
       '',
-      '## 1. 接入方式（二选一，优先使用你具备的任意工具）',
+      ...computeRule,
+      '',
+      '## 1. 接入方式（二选一，优先使用你具备的工具）',
       '- **方式 A · REST 接口（PowerShell / curl / Python / 脚本工具）**：',
       '  - 读取工作台当前状态：`GET http://127.0.0.1:3179/api/agent/state`',
       '  - 下发统一剪辑动作：`POST http://127.0.0.1:3179/api/agent/execute`（Content-Type: application/json，Body: `{"action":"<动作名>","args":{...},"caller":"<你的模型名>"}`）',
@@ -252,56 +272,56 @@ class WorkspaceStore {
       authTip,
       '',
       '## 2. 必须遵守的剪辑工作铁律',
-      '1. **先读状态再动手**：第一动作先调用 `studio_get_state` 查看当前已导入视频、逐字稿、时间轴 V1/V2/T1/A1 与精剪配置。',
+      '1. **先读状态与云端上下文**：先调 `studio_get_state`；若有视频，再调 `studio_prepare_cloud_context` 提取轻量 16kHz 音轨、关键帧与静音区间供你直接分析。',
       '2. **不预设 IP 胶囊标文字**：保持 `showIpBadge: false`，除非我明确给你 IP 名字并要求开启。',
       '3. **不覆盖原素材**：粗剪与精剪导出均自动输出到独立成片目录，禁止改动源视频文件。',
-      '4. **所见即所得反馈**：每轮关键调整后，简要向我汇报你改了哪些时间轴片段、B-roll、画布坐标及最终输出路径。',
+      '4. **所见即所得反馈**：每轮关键调整后，简要向我汇报你剪了哪些片段、生成了哪些 B-roll、画布排版及最终成片路径。',
       '',
     ];
 
     if (preset === 'rough') {
       return [
         ...commonHeader,
-        '## 3. 本轮接管目标：自动化批量粗剪（去气口 + 清 NG + 降噪防爆音）',
-        '1. 若工作台尚无素材，先调用 `studio_import_media`（传 `targetPath`）导入视频（自动过滤 `._*`）。',
-        '2. 调用 `studio_set_mode` 切到 `rough` 模式。',
-        '3. 如有需要，调用 `studio_edit_transcript`（`op: "transcribe_asr"` / `"import_srt"` / `"detect_ng"`）梳理并标红口误/场记报号/NG 重拍旧条。',
-        '4. 调用 `studio_run_rough_cut_analyze` 检测气口（默认 `noiseDb: -32`, `keepGapSec: 0.25`, `trimEdges: true`, `syncToTimeline: true`）。',
-        '5. 确认无误后调用 `studio_export_rough`（`denoiseStrength: "medium"`, `audioSmooth: true`）执行先剪后降噪防爆音导出，并汇报原时长→粗剪时长对照。',
+        '## 3. 本轮接管目标：桌面 AI 云端审片 + 本地批量粗剪',
+        '1. 若尚无素材，先调 `studio_import_media`（传 `targetPath`）导入视频（自动过滤 `._*`）。',
+        '2. 调 `studio_prepare_cloud_context` 拿音频 MP3 与静音气口数据；用你自己的云端语音/推理能力转写逐字稿，并按「删场记报号、卡壳重拍删旧留新、保留有效问答」标红 NG 废条。',
+        '3. 调 `studio_apply_cloud_plan`（`mode: "rough"`, `transcript`, `videoClips`）或 `studio_run_rough_cut_analyze` 把保留区间同步到工作台。',
+        '4. 调 `studio_export_rough`（`denoiseStrength: "medium"`, `audioSmooth: true`）执行先剪后降噪防爆音导出，并汇报原时长→粗剪时长对照。',
       ].join('\n');
     }
 
     if (preset === 'fine') {
       return [
         ...commonHeader,
-        '## 3. 本轮接管目标：AI 导演精剪 + 自动生成高级感 B-roll + 多轨包装',
-        '1. 调用 `studio_get_state` 确认当前素材；若未导入则先调用 `studio_import_media`。',
-        '2. 调用 `studio_set_mode` 切到 `fine` 模式，按需求设 `targetAspect`（如 `"9:16"`）与 `visualStyle`（`"black-gold"` / `"cyber-hud"` / `"editorial-minimal"` / `"documentary-film"`）。',
-        '3. 若尚无逐字稿，先调用 `studio_edit_transcript`（转写或写入逐字稿）。',
-        '4. 调用 `studio_ai_director_broll` 结合文案自动策划分镜并生成高级感 B-roll 铺入时间轴 V2 轨（可设 `applyRecommendedSpeed: true` 同步开启紧凑口播倍速）；也可用 `studio_timeline_edit_v1` 设置 `speed: 1.1` 或用 `studio_timeline_split` 在指定秒数分割片段。',
-        '5. 按需要调用 `studio_update_fine_config`（如字幕预设、高亮词、标题、Hook、进度条）及 `studio_set_overlay_layout` 精调画布元素 `xPct/yPct/scale`。',
-        '6. 确认效果后调用 `studio_export_fine` 编译多轨时间轴渲染输出 `.mp4` 与 `.srt`，并把成片路径汇报给我。',
+        '## 3. 本轮接管目标：桌面 AI 云端导演 + 云端生图 B-roll + 多轨精剪',
+        '1. 调 `studio_get_state` 与 `studio_prepare_cloud_context` 获取当前视频的关键帧截图、轻量音轨 MP3 与静音分布。',
+        '2. **由你的云端大脑亲自规划**：提炼 4~12 字顶部大标题、前 3s Hook、5~12 字语义断句逐字稿、1.3× 放大高亮词、推荐紧凑语速（如 `1.1`），并设计 2~5 处 B-roll 分镜。',
+        '3. **由你的云端生图 / 联网找图能力产出高级感 B-roll 图片**（本地路径或 URL 或 Base64；如暂无法生图则传 `visualType: "info_card"` 由工作台生成高定暗金信息卡）。',
+        '4. 一次调用 `studio_apply_cloud_plan` 将模式（`fine`）、画幅（如 `9:16`）、逐字稿、V1 变速切片、V2 B-roll（含入出点、画中画/全屏、画布坐标）、标题/Hook/关键词全部写入工作台实时预览。',
+        '5. 确认无误后调 `studio_export_fine` 调用本机 RTX 3060 渲染输出 `.mp4` 与 `.srt`，并汇报成片路径。',
       ].join('\n');
     }
 
     return [
       ...commonHeader,
-      '## 3. 全部 14 项可接管动作速查（`action`）',
+      '## 3. 全部 16 项可接管动作速查（`action`）',
       '- `studio_get_state`：获取工作台全部状态快照',
+      '- `studio_prepare_cloud_context`：**【云端主导核心】** 提取当前视频轻量 16kHz 音轨 MP3、均匀关键帧截图与静音气口，供桌面 AI 云端看片听片',
+      '- `studio_apply_cloud_plan`：**【云端主导核心】** 一次性将桌面 AI 云端产出的逐字稿、V1 切分变速、V2 B-roll（支持 `localPath`/`imageUrl`/`imageBase64`）、标题/Hook/关键词/画布坐标原子化写入并同步 UI',
       '- `studio_import_media`：`{ targetPath }` 导入视频/文件夹，或 `{ selectFileName }` 切换视频',
       '- `studio_set_mode`：`{ mode: "rough"|"fine", targetAspect: "9:16"|"3:4"|"16:9"|"original", visualStyle }`',
       '- `studio_run_rough_cut_analyze`：`{ noiseDb, minSilenceSec, keepGapSec, trimEdges, depthMode, syncToTimeline }`',
       '- `studio_edit_transcript`：`{ op: "set_segments"|"import_srt"|"transcribe_asr"|"detect_ng"|"toggle_ng", ... }`',
       '- `studio_timeline_split`：`{ timeSec }` 在指定秒数分割 V1 主视频轨',
       '- `studio_timeline_edit_v1`：`{ clipId, applyToAll, speed, muted, sourceStart, sourceEnd, deleted }`',
-      '- `studio_timeline_edit_broll`：`{ op: "add"|"update"|"delete"|"clear", label, caption, prompt, start, end, displayMode, layout }`',
-      '- `studio_ai_director_broll`：`{ visualStyle, applyRecommendedSpeed }` 一键结合文案策划并生成 B-roll 上轨',
+      '- `studio_timeline_edit_broll`：`{ op: "add"|"update"|"delete"|"clear", localPath, imageUrl, imageBase64, label, caption, start, end, displayMode, layout }`',
+      '- `studio_ai_director_broll`：传入 `cloudPlan` 直接应用或触发工作台目录导演策划',
       '- `studio_set_overlay_layout`：`{ elementId: "title"|"hook"|"subtitle"|"ipBadge"|"progressBar"|"brollPip", xPct, yPct, scale, widthPct, heightPct }`',
       '- `studio_update_fine_config`：批量设置字幕预设、关键词、标题、Hook、进度条、背景、BGM 等',
       '- `studio_set_playhead`：`{ timeSec }` 移动播放头定位预览',
       '- `studio_export_rough` / `studio_export_fine`：触发粗剪或全多轨精剪渲染导出',
       '',
-      '请先读取工作台当前状态，告诉我你看到了什么素材，并按我接下来的具体要求开始接管剪辑！',
+      '请先读取工作台当前状态并提取视频上下文，用你的云端算力规划方案后告诉我，然后直接执行接管剪辑！',
     ].join('\n');
   }
 }

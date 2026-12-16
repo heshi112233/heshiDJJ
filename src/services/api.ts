@@ -222,8 +222,11 @@ export function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export type ComputeLeadMode = 'desktop_cloud' | 'studio_api';
+
 export interface AgentControlStatus {
   controlEnabled: boolean;
+  computeMode: ComputeLeadMode;
   hasToken: boolean;
   version: number;
   onlineUiClients: number;
@@ -242,7 +245,11 @@ export async function fetchAgentControlStatus() {
   return requestJson<AgentControlStatus>('/api/agent/control');
 }
 
-export async function updateAgentControlSettings(payload: { controlEnabled?: boolean; authToken?: string }) {
+export async function updateAgentControlSettings(payload: {
+  controlEnabled?: boolean;
+  authToken?: string;
+  computeMode?: ComputeLeadMode;
+}) {
   return requestJson<AgentControlStatus>('/api/agent/control', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

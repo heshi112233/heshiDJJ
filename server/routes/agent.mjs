@@ -41,10 +41,10 @@ export function createAgentRouter() {
     res.json(workspaceStore.getControlStatus());
   });
 
-  /** 修改接管开关与可选保护 Token（仅工作台 UI 调用） */
+  /** 修改接管开关、算力主导模式与可选保护 Token（仅工作台 UI 调用） */
   router.post('/control', (req, res) => {
-    const { controlEnabled, authToken } = req.body || {};
-    const status = workspaceStore.setControlSettings({ controlEnabled, authToken });
+    const { controlEnabled, authToken, computeMode } = req.body || {};
+    const status = workspaceStore.setControlSettings({ controlEnabled, authToken, computeMode });
     res.json(status);
   });
 

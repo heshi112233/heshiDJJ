@@ -350,22 +350,24 @@ export const OVERLAY_ELEMENT_LABELS: Record<keyof OverlayLayoutMap, string> = {
   brollPip: 'B-roll 画中画窗',
 };
 
-/** 静态托管模式下兜底生成即拷即用接管口令（本地引擎启动后会自动同步实时状态） */
+/** 静态托管模式下兜底生成即拷即用接管口令（默认以桌面 AI 云端算力为主导） */
 export function buildStaticTakeoverPrompt(preset: 'all' | 'fine' | 'rough' = 'all'): string {
   const base = [
     '【任务指令：立即接管「鹤诗的短视频剪辑工作台」并统一操控剪辑】',
     '你现在拥有本机「鹤诗的短视频剪辑工作台」的直接控制权（需确保本机已双击 start-studio.bat 启动端口 3179）。',
+    '## 核心算力分工：以你（桌面端 AI）的云端算力为主导！',
+    '- 思考、看片听片、审稿、分镜策划、B-roll 生图/找图由你的云端大模型亲自完成（零消耗工作台内部 API Key）；工作台只负责本地确定性执行与 RTX 3060 渲染。',
     '- 读取状态：`GET http://127.0.0.1:3179/api/agent/state`',
     '- 执行动作：`POST http://127.0.0.1:3179/api/agent/execute`（Body: `{"action":"<动作名>","args":{...},"caller":"<你的模型名>"}`）',
     '- HTTP MCP：`POST http://127.0.0.1:3179/mcp`',
-    '工作铁律：1) 先调用 studio_get_state 读状态再动手；2) 不预设 IP 胶囊标文字（保持 showIpBadge: false）；3) 不覆盖源素材。',
+    '工作铁律：1) 先调 studio_get_state 与 studio_prepare_cloud_context 提取轻量音轨与关键帧；2) 用你的云端大脑规划并调用 studio_apply_cloud_plan 一键落盘；3) 不预设 IP 胶囊标文字（保持 showIpBadge: false）；4) 不覆盖源素材。',
   ];
   if (preset === 'rough') {
-    base.push('本轮重点：调用 studio_import_media -> studio_run_rough_cut_analyze -> studio_edit_transcript(detect_ng) -> studio_export_rough。');
+    base.push('本轮重点：studio_import_media -> studio_prepare_cloud_context -> 云端标红 NG 后调 studio_apply_cloud_plan -> studio_export_rough。');
   } else if (preset === 'fine') {
-    base.push('本轮重点：调用 studio_set_mode(fine) -> studio_ai_director_broll 生成 B-roll 上轨 -> studio_set_overlay_layout 调画布位置大小 -> studio_export_fine。');
+    base.push('本轮重点：studio_prepare_cloud_context -> 云端规划标题/Hook/逐字稿/B-roll 并云端生图 -> studio_apply_cloud_plan(mode: "fine", brollItems) -> studio_export_fine。');
   } else {
-    base.push('常用动作：studio_get_state, studio_import_media, studio_set_mode, studio_run_rough_cut_analyze, studio_edit_transcript, studio_timeline_split, studio_timeline_edit_v1, studio_timeline_edit_broll, studio_ai_director_broll, studio_set_overlay_layout, studio_update_fine_config, studio_set_playhead, studio_export_rough, studio_export_fine。');
+    base.push('全部16项工具：studio_get_state, studio_prepare_cloud_context, studio_apply_cloud_plan, studio_import_media, studio_set_mode, studio_run_rough_cut_analyze, studio_edit_transcript, studio_timeline_split, studio_timeline_edit_v1, studio_timeline_edit_broll, studio_ai_director_broll, studio_set_overlay_layout, studio_update_fine_config, studio_set_playhead, studio_export_rough, studio_export_fine。');
   }
   return base.join('\n');
 }

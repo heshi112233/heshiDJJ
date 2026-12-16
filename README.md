@@ -26,5 +26,6 @@
 4. **所见即所得交互画布与严格隐私定制**
    - 在预览舞台直接点击包装元素或 B-roll 画中画，拖拽改位置、拖角标改大小；
    - 不预设任何 IP 胶囊标文字，默认关闭，按需自主开启填写。
-5. **桌面 AI 统一接管（MCP / REST / OpenAPI）**
-   - 点击工作台右上角 **「AI 接管就绪」** 可一键复制 Stdio MCP 配置 JSON（`server/mcp.mjs`），或直接使用 `http://127.0.0.1:3179/mcp`、`http://127.0.0.1:3179/api/agent/execute` 与 `/api/agent/openapi.json` 让 Antigravity / GPT / Claude / Cursor 直接驱动全部剪辑与多轨时间轴动作并实时同步界面。
+5. **桌面 AI 统一接管（默认：桌面 AI 云端算力主导）**
+   - 接管后默认以桌面 AI（Antigravity / ChatGPT Desktop / Claude Desktop / Cursor / Codex）自身的云端算力为主导：先调用 `studio_prepare_cloud_context` 获取轻量 16kHz 音轨与关键帧截图，由桌面 AI 在云端完成审片、分镜与生图/找图，再调用 `studio_apply_cloud_plan`（支持 `localPath` / `imageUrl` / `imageBase64`）原子化同步到时间轴，零消耗工作台内部 API Key，最后由本地 RTX 3060 极速渲染出片；
+   - 点击工作台右上角 **「复制接管口令」** 或 **「云端AI接管就绪」**，即可一键复制接管口令或 Stdio/HTTP MCP 配置（共开放 16 项统一剪辑动作）。

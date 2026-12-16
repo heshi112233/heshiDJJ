@@ -21,6 +21,7 @@ interface TopBarProps {
   health: RuntimeHealth | null;
   configuredModelCount: number;
   agentControlEnabled: boolean;
+  agentComputeMode: 'desktop_cloud' | 'studio_api';
   onCopyTakeoverPrompt: () => void;
   onOpenAgentBridge: () => void;
   onOpenSettings: () => void;
@@ -43,6 +44,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   health,
   configuredModelCount,
   agentControlEnabled,
+  agentComputeMode,
   onCopyTakeoverPrompt,
   onOpenAgentBridge,
   onOpenSettings,
@@ -162,7 +164,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             }`}
           >
             <Bot className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">{agentControlEnabled ? 'AI 接管就绪' : '接管已暂停'}</span>
+            <span className="hidden md:inline">
+              {!agentControlEnabled
+                ? '接管已暂停'
+                : agentComputeMode === 'desktop_cloud'
+                  ? '云端AI接管就绪'
+                  : 'API协同接管中'}
+            </span>
           </button>
           <button
             onClick={onCopyTakeoverPrompt}
